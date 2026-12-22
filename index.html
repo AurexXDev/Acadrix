@@ -20163,11 +20163,23 @@ function loadFace(){
   return faceReady;
 }
 const dist=(a,b)=>{let s=0;for(let i=0;i<a.length;i++){const d=a[i]-b[i];s+=d*d;}return Math.sqrt(s);};
-function regDoc(){return MDS.raw.collection('mds_central').doc('faceid');}
-async function loadPeople(){
-  const s=await regDoc().get();const d=s.exists?s.data():{};
-  return Object.values(d.people||{}).filter(p=>p&&p.desc).map(p=>({...p,descs:Object.values(p.desc).filter(Array.isArray)})).filter(p=>p.descs.length);
+const col=()=>MDS.raw.collection('mds_central');
+const keyOf=s=>String(s==null?'':s).toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'')||'x';
+const ctxId=()=>(window.MDS&&MDS.ctx)||'main';
+const pdoc=user=>col().doc('fid_'+ctxId()+'_'+keyOf(user));
+const sdoc=()=>col().doc('fid_super');
+async function readAll(){
+  /* ընթացիկ դպրոցի + Super Admin-ի + հին (միասնական) գրառումները */
+  const out={};
+  const push=(d,x)=>{if(x&&x.id&&x.desc){const ds=Object.values(x.desc).filter(Array.isArray);if(ds.length)out[x.id]={...x,descs:ds};}};
+  try{const s=await col().doc('faceid').get();if(s.exists)Object.values((s.data()||{}).people||{}).forEach(x=>push(0,x));}catch(e){}
+  const a='fid_'+ctxId()+'_';
+  try{const q=await col().where(firebase.firestore.FieldPath.documentId(),'>=',a).where(firebase.firestore.FieldPath.documentId(),'<=',a+'\uf8ff').get();q.forEach(x=>push(0,x.data()));}catch(e){}
+  try{const s=await sdoc().get();if(s.exists)push(0,s.data());}catch(e){}
+  return out;
 }
+async function loadPeople(){return Object.values(await readAll());}
+
 function faceConsent(){
   ov('<h2>Մուտք FaceID-ի միջոցով</h2>'
    +'<p>Տեսախցիկով կսկանավորվի ձեր դեմքը և կհամեմատվի Admin / Super Admin հաշիվների համար գրանցված դեմքերի հետ։ Նկարը չի պահպանվում։</p>'
@@ -20246,9 +20258,11 @@ async function faceScan(){
   const row=document.querySelector('#acx-ov .acx-row');if(row)row.innerHTML='<button class="acx-b" id="acx-bk2">← Հետ</button><button class="acx-b p" id="acx-rt">Կրկնել</button>';
   $('acx-bk2').onclick=choose;$('acx-rt').onclick=faceConsent;
 }
+const ROLE={super:'Super Admin',admin:'Admin',teacher:'Ուսուցիչ',student:'Աշակերտ',parent:'Ծնող'};
 function matched(p){
-  const sch=p.school?('Դպրոց՝ '+p.school):'';
-  showWho({sub:'Դեմքը ճանաչվեց․ սա գրանցված հետևյալ հաշիվն է։',name:p.name||p.user||'—',role:p.role==='super'?'Super Admin':'Admin',extraLbl:'Դպրոց',extra:p.role==='super'?'Բոլոր դպրոցները':(p.school||'Հիմնական')},()=>finish(p));
+  const u=(typeof DB!=='undefined'&&DB&&DB.users&&DB.users[p.user])||{};
+  showWho({sub:'Դեմքը ճանաչվեց․ այս մարդը գրանցված է համակարգում։',name:p.name||u.name||p.user||'—',role:ROLE[p.role]||ROLE[u.role]||'Օգտատեր',
+    extraLbl:p.role==='super'?'Դպրոց':(u.class?'Դասարան':'Դպրոց'),extra:p.role==='super'?'Բոլոր դպրոցները':(u.class||p.school||'Հիմնական')},()=>finish(p));
 }
 function finish(p){
   if(p.role==='super'){close();
@@ -20261,12 +20275,13 @@ function finish(p){
     MDS.setCtx(p.school||'');try{localStorage.removeItem('md_session');}catch(e){}
     location.reload();return;
   }
-  close();adminIn(p);
+  close();userIn(p);
 }
-function adminIn(p){
+function userIn(p){
   if(p.user==='admin'){CU={role:'admin',name:'Administrator',username:'admin'};startApp();return true;}
   const u=(DB.users||{})[p.user];
-  if(!u||u.role!=='admin'){alert('Admin հաշիվը չի գտնվել։');return false;}
+  if(!u){alert('Հաշիվը չի գտնվել։ Գուցե հեռացվել է։');return false;}
+  if(DB.maintenance&&u.role!=='admin'){alert('Համակարգը ժամանակավորապես փակ է տեխնիկական սպասարկման համար։');return false;}
   const o={...u,username:p.user};delete o.pass;delete o.ph;delete o.salt;delete o.it;
   CU=o;startApp();return true;
 }
@@ -20279,7 +20294,7 @@ function adminIn(p){
     const f=function(){
       let id=null;try{id=sessionStorage.getItem('acx_fl');sessionStorage.removeItem('acx_fl');}catch(e){}
       if(id){
-        loadPeople().then(ps=>{const p=ps.find(x=>x.id===id);if(p)adminIn(p);}).catch(()=>{});
+        loadPeople().then(ps=>{const p=ps.find(x=>x.id===id);if(p)userIn(p);}).catch(()=>{});
         return false;
       }
       return o.apply(this,arguments);
@@ -20319,25 +20334,118 @@ window.acxEnroll=async function(kind){
     if(got.length<5){ctl.st('Չհաջողվեց հավաքել բավարար կադրեր');ctl.sb('Փորձեք լավ լուսավորված վայրում։');const row=document.querySelector('#acx-ov .acx-row');if(row)row.innerHTML='<button class="acx-b" id="acx-c2">Փակել</button>';$('acx-c2').onclick=close;return;}
     const desc={};got.forEach((g,i)=>{desc['d'+i]=g.d.map(x=>Math.round(x*1e4)/1e4);});
     try{
-      await regDoc().set({people:{[id]:{...rec,desc:desc}}},{merge:true});
+      await (isSuper?sdoc():pdoc(CU.username)).set({...rec,desc:desc});
       const cam=$('acx-cam');if(cam)cam.classList.add('ok');ctl.st('FaceID-ը գրանցվեց');ctl.sb('Այժմ կարող եք մուտք գործել «ԵԼԵՄ» → FaceID եղանակով։');
     }catch(e){console.error(e);const cam=$('acx-cam');if(cam)cam.classList.add('bad');ctl.st('Չհաջողվեց պահպանել');ctl.sb('Ստուգեք ինտերնետը կամ Firestore Rules-ը։');}
     const row=document.querySelector('#acx-ov .acx-row');if(row)row.innerHTML='<button class="acx-b p" id="acx-c3">Փակել</button>';$('acx-c3').onclick=close;
   };
 };
 window.acxUnenroll=async function(kind){
-  const isSuper=kind==='super';const ctx=(window.MDS&&MDS.ctx)||'';
-  const id=isSuper?'super':((ctx||'main')+'~'+CU.username);
   if(!confirm('Հե՞ռացնել գրանցված դեմքը։'))return;
-  try{await regDoc().update({['people.'+id.replace(/\./g,'%2E')]:firebase.firestore.FieldValue.delete()});}catch(e){
-    try{const s=await regDoc().get();const d=s.exists?s.data():{};if(d.people)delete d.people[id];await regDoc().set(d);}catch(e2){alert('Չհաջողվեց։');return;}
-  }
-  alert('Դեմքը հեռացվեց։');
+  try{await (kind==='super'?sdoc():pdoc(CU.username)).delete();alert('Դեմքը հեռացվեց։');}catch(e){alert('Չհաջողվեց։');}
+};
+/* ---------- Լուսանկարների կառավարում (Admin / Super Admin) ---------- */
+const M={tab:'np',q:'',docs:{},busy:null,msg:'',kind:'admin'};
+function people(){
+  const out=[];
+  if(M.kind==='super')out.push({key:'superadmin',id:'super',role:'super',name:'Super Admin',cls:'',ident:true,doc:'super'});
+  const ctx=(window.MDS&&MDS.ctx)||'';
+  out.push({key:'admin',id:ctxId()+'~admin',role:'admin',name:'Administrator (admin)',cls:'',ident:true});
+  const us=(typeof DB!=='undefined'&&DB&&DB.users)||{};
+  Object.keys(us).forEach(k=>{
+    const u=us[k];if(!u||!u.role||k==='admin')return;
+    const role=u.role;
+    /* «նույնականացված» = արդեն հաստատված է այլ եղանակով՝ կոդով կապակցված աշակերտ/ծնող, կամ ադմինի ստեղծած ուսուցիչ/ադմին */
+    const ident=role==='student'||role==='parent'?(!u.unlinked&&!!(u.linked||u.activated)):(role==='teacher'||role==='admin');
+    out.push({key:k,id:ctxId()+'~'+k,role:role,name:u.name||String(u.email||k).split('@')[0],cls:u.class||'',ident:ident});
+  });
+  return out;
+}
+const docOf=p=>p.doc==='super'?sdoc():pdoc(p.key);
+async function mgrLoad(){
+  M.docs={};
+  const a='fid_'+ctxId()+'_';
+  try{const q=await col().where(firebase.firestore.FieldPath.documentId(),'>=',a).where(firebase.firestore.FieldPath.documentId(),'<=',a+'\uf8ff').get();q.forEach(x=>{const d=x.data();if(d&&d.id)M.docs[d.id]=d;});}catch(e){}
+  if(M.kind==='super'){try{const s=await sdoc().get();if(s.exists)M.docs.super=s.data();}catch(e){}}
+}
+function initial(n){return E(String(n||'?').trim().charAt(0).toUpperCase());}
+function mgrDraw(){
+  const o=$('acx-ov');if(!o)return;
+  const all=people();
+  const has=p=>!!(M.docs[p.id]&&M.docs[p.id].desc);
+  const np=all.filter(p=>!has(p)&&p.ident),wp=all.filter(has);
+  const q=M.q.trim().toLowerCase();
+  let list=M.tab==='np'?np:M.tab==='wp'?wp:all;
+  if(q)list=list.filter(p=>(p.name+' '+p.key+' '+p.cls).toLowerCase().includes(q));
+  const tabs=[['np','Առանց լուսանկարի ('+np.length+')'],['wp','Լուսանկարով ('+wp.length+')'],['all','Բոլորը ('+all.length+')']];
+  const rows=list.slice(0,150).map(p=>{
+    const d=M.docs[p.id];const n=d&&d.desc?Object.keys(d.desc).length:0;
+    return '<div class="acx-pr"><div class="acx-av">'+(d&&d.thumb?'<img alt="" src="'+E(d.thumb)+'">':initial(p.name))+'</div>'
+     +'<div class="acx-pi"><b>'+E(p.name)+'</b><small>'+E(ROLE[p.role]||p.role)+(p.cls?' · '+E(p.cls):'')+(p.ident?'':' · դեռ չնույնականացված')+(n?' · '+n+' լուսանկար':'')+'</small></div>'
+     +'<div class="acx-pa">'+(M.busy===p.id?'<span class="acx-sp">…</span>':
+       '<label class="acx-b p sm">'+(n?'Ավելացնել':'Ավելացնել լուսանկար')+'<input type="file" accept="image/*" hidden data-up="'+E(p.id)+'"></label>'
+       +(n?'<button class="acx-b sm" data-rm="'+E(p.id)+'">Հեռացնել</button>':''))+'</div></div>';
+  }).join('');
+  o.querySelector('.acx-box').innerHTML='<button class="acx-x" id="acx-x" aria-label="Փակել">'+SVG.x+'</button>'
+   +'<h2>FaceID լուսանկարներ</h2>'
+   +'<p>Ավելացրեք մարդու լուսանկար (մեկ դեմքով)։ Մուտքի էջում «ԵԼԵՄ» → FaceID սկանավորելիս համակարգը կճանաչի նրան և կմտցնի իր հաշիվով։ Կպահվի միայն դեմքի թվային նկարագրությունը և փոքր նախադիտում։</p>'
+   +'<div class="acx-tabs">'+tabs.map(t=>'<button class="acx-tab'+(M.tab===t[0]?' on':'')+'" data-t="'+t[0]+'">'+t[1]+'</button>').join('')+'</div>'
+   +'<div class="acx-fld" style="margin:22px 0 10px"><label for="acx-mq">Որոնել</label><input id="acx-mq" style="text-transform:none;letter-spacing:0;font-size:17px;height:56px" value="'+E(M.q)+'" placeholder="Անուն, դասարան…"></div>'
+   +'<div class="acx-err" id="acx-me" role="alert">'+E(M.msg)+'</div>'
+   +(M.tab==='np'?'<p style="font-size:14.5px;margin:0 0 10px;color:#5f6068">Այս մարդիկ արդեն նույնականացվել են այլ եղանակով (կոդ, ադմինի ստեղծած հաշիվ), բայց լուսանկար չունեն։</p>':'')
+   +'<div class="acx-pl">'+(rows||'<div class="acx-empty">Ցանկը դատարկ է։</div>')+(list.length>150?'<div class="acx-empty">Ցուցադրված է առաջին 150-ը՝ օգտագործեք որոնումը։</div>':'')+'</div>'
+   +'<div class="acx-row" style="margin-top:20px"><button class="acx-b p" id="acx-md">Փակել</button></div>';
+  $('acx-x').onclick=close;$('acx-md').onclick=close;
+  o.querySelectorAll('.acx-tab').forEach(b=>b.onclick=()=>{M.tab=b.dataset.t;M.msg='';mgrDraw();});
+  const qi=$('acx-mq');qi.oninput=function(){M.q=this.value;const p=this.selectionStart;mgrDraw();const n=$('acx-mq');n.focus();try{n.setSelectionRange(p,p);}catch(e){}};
+  o.querySelectorAll('[data-up]').forEach(i=>i.onchange=()=>{const f=i.files&&i.files[0];if(f)addPhoto(i.dataset.up,f);});
+  o.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>rmPhotos(b.dataset.rm));
+}
+async function photoDesc(file){
+  await loadFace();
+  const url=URL.createObjectURL(file);
+  try{
+    const img=await new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>no(new Error('img'));i.src=url;});
+    const all=await faceapi.detectAllFaces(img,new faceapi.TinyFaceDetectorOptions({inputSize:608,scoreThreshold:0.4})).withFaceLandmarks(true).withFaceDescriptors();
+    if(!all.length)throw new Error('Լուսանկարում դեմք չի գտնվել։ Ընտրեք ավելի պարզ լուսանկար։');
+    if(all.length>1)throw new Error('Լուսանկարում պետք է լինի միայն մեկ դեմք։');
+    const r=all[0],b=r.detection.box;
+    const s=Math.max(b.width,b.height)*1.5,cx=b.x+b.width/2,cy=b.y+b.height/2;
+    const cv=document.createElement('canvas');cv.width=cv.height=96;
+    cv.getContext('2d').drawImage(img,cx-s/2,cy-s/2,s,s,0,0,96,96);
+    return{desc:Array.from(r.descriptor).map(x=>Math.round(x*1e4)/1e4),thumb:cv.toDataURL('image/jpeg',0.7)};
+  }finally{URL.revokeObjectURL(url);}
+}
+async function addPhoto(id,file){
+  const p=people().find(x=>x.id===id);if(!p)return;
+  M.busy=id;M.msg='Վերլուծվում է լուսանկարը…';mgrDraw();
+  try{
+    const r=await photoDesc(file);
+    const old=M.docs[id]||null;const desc=old&&old.desc?{...old.desc}:{};
+    const keys=Object.keys(desc);if(keys.length>=5)delete desc[keys[0]];
+    let n=0;while(desc['d'+n])n++;desc['d'+n]=r.desc;
+    const rec={id:id,role:p.role,name:p.name,school:(window.MDS&&MDS.ctx)||'',user:p.key,desc:desc,thumb:r.thumb,at:Date.now(),by:'photo'};
+    await docOf(p).set(rec);
+    M.docs[id]=rec;M.msg='Լուսանկարը ավելացվեց՝ '+p.name+'։';
+  }catch(e){console.error(e);M.msg=(e&&e.message&&!/^(img|lib)$/.test(e.message))?e.message:'Չհաջողվեց մշակել լուսանկարը։ Ստուգեք ինտերնետը և փորձեք կրկին։';}
+  M.busy=null;mgrDraw();
+}
+async function rmPhotos(id){
+  const p=people().find(x=>x.id===id);if(!p||!confirm('Հե՞ռացնել «'+p.name+'»-ի բոլոր լուսանկարները FaceID-ից։'))return;
+  try{await docOf(p).delete();delete M.docs[id];M.msg='Հեռացվեց։';}catch(e){M.msg='Չհաջողվեց հեռացնել։';}
+  mgrDraw();
+}
+window.acxPhotos=async function(kind){
+  M.kind=kind==='super'?'super':'admin';M.tab='np';M.q='';M.msg='';M.busy=null;
+  ov('<h2>FaceID լուսանկարներ</h2><p>Բեռնվում է…</p>',{sticky:true});
+  const bx=document.querySelector('#acx-ov .acx-box');if(bx)bx.classList.add('acx-wide');
+  await mgrLoad();mgrDraw();
 };
 function enrollCard(kind){
   const d=document.createElement('div');d.className=kind==='super'?'mdsc-card':'acx-card';d.id='acx-enroll';
-  d.innerHTML='<h3>FaceID մուտք</h3><p>Գրանցեք ձեր դեմքը՝ մուտքի էջում «ԵԼԵՄ» → «Մուտք FaceID-ի միջոցով» եղանակով ներս մտնելու համար։</p>'
-   +'<button class="acx-b p" type="button" id="acx-en-b">Գրանցել իմ դեմքը</button>';
+  d.innerHTML='<h3>FaceID մուտք</h3><p>Ավելացրեք մարդկանց լուսանկարներ՝ մուտքի էջում «ԵԼԵՄ» → «Մուտք FaceID-ի միջոցով» եղանակով նրանց ճանաչելու և ներս թողնելու համար։ Նաև կարող եք գրանցել ձեր սեփական դեմքը տեսախցիկով։</p>'
+   +'<div style="display:flex;gap:10px;flex-wrap:wrap"><button class="acx-b p" type="button" id="acx-ph-b">Լուսանկարների կառավարում</button><button class="acx-b" type="button" id="acx-en-b">Գրանցել իմ դեմքը</button></div>';
+  d.querySelector('#acx-ph-b').onclick=()=>window.acxPhotos(kind);
   d.querySelector('#acx-en-b').onclick=()=>window.acxEnroll(kind);
   return d;
 }
@@ -20466,6 +20574,22 @@ function build(){
 })();
 </script>
 
+<style id="acx-mgr-css">
+.acx-box.acx-wide{max-width:760px}
+.acx-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 0}
+.acx-tab{border:2px solid #c9c9d1;background:transparent;color:#1a1a1a;border-radius:999px;padding:9px 16px;font:600 14.5px inherit;font-family:inherit;cursor:pointer}
+.acx-tab.on{background:#3b35e0;border-color:#3b35e0;color:#fff}
+.acx-pl{display:flex;flex-direction:column;gap:8px;max-height:46vh;overflow-y:auto}
+.acx-pr{display:flex;align-items:center;gap:12px;background:#fff;border-radius:16px;padding:10px 12px}
+.acx-av{flex:none;width:52px;height:52px;border-radius:50%;background:#ececf9;color:#3b35e0;display:grid;place-items:center;font-weight:700;font-size:20px;overflow:hidden}
+.acx-av img{width:100%;height:100%;object-fit:cover}
+.acx-pi{flex:1;min-width:0}.acx-pi b{display:block;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.acx-pi small{display:block;color:#5f6068;font-size:13px;margin-top:2px}
+.acx-pa{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.acx-b.sm{min-height:40px;padding:0 14px;font-size:14px;border-radius:12px;display:inline-flex;align-items:center;cursor:pointer;box-sizing:border-box}
+.acx-empty{text-align:center;color:#5f6068;padding:22px 8px;font-size:15px}
+.acx-sp{color:#5f6068;font-size:22px;padding:0 10px}
+@media(max-width:480px){.acx-pr{flex-wrap:wrap}.acx-pa{width:100%;justify-content:flex-start}}
+</style>
 </body>
 </html>
 
