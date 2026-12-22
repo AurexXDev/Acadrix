@@ -20277,13 +20277,23 @@ function finish(p){
   }
   close();userIn(p);
 }
+/* FaceID-ով ճանաչված օգտատերը համարվում է դեմքով նույնականացված՝ որ հին «Ստուգում» էկրանը նորից չհայտնվի */
+async function markVerified(user){
+  try{
+    const cid=(window.MDS&&MDS.ctx)||'main';
+    const k=String(user).toLowerCase().replace(/[^a-z0-9.\-]/g,c=>'_'+c.charCodeAt(0).toString(16));
+    const w=col().doc('fv_'+cid+'_'+k).set({u:user,school:cid,status:'verified',by:'faceid-login',verifiedAt:Date.now(),consent:{at:Date.now(),v:1},src:'client'},{merge:true});
+    await Promise.race([w,new Promise(r=>setTimeout(r,4000))]);
+  }catch(e){}
+}
 function userIn(p){
   if(p.user==='admin'){CU={role:'admin',name:'Administrator',username:'admin'};startApp();return true;}
   const u=(DB.users||{})[p.user];
   if(!u){alert('Հաշիվը չի գտնվել։ Գուցե հեռացվել է։');return false;}
   if(DB.maintenance&&u.role!=='admin'){alert('Համակարգը ժամանակավորապես փակ է տեխնիկական սպասարկման համար։');return false;}
   const o={...u,username:p.user};delete o.pass;delete o.ph;delete o.salt;delete o.it;
-  CU=o;startApp();return true;
+  markVerified(p.user).then(()=>{CU=o;startApp();});
+  return true;
 }
 /* այլ դպրոցի admin-ի մուտք՝ էջի վերաբեռնումից հետո */
 (function(){
@@ -20593,3 +20603,4 @@ function build(){
 </body>
 </html>
 
+ 
