@@ -19065,7 +19065,7 @@ async function decPhoto(d){
 }
 window.mdsHash=async function(pw){const s=mkSalt();return {salt:s,h:await pbk(pw,s,210000),it:210000};};
 async function log(school,action,detail){
-  try{await CEN().doc('log_'+school+'_'+Date.now()+'_'+rnd()).set({ts:Date.now(),school:school,actor:(typeof CU!=='undefined'&&CU&&CU.username)||'superadmin',action:action,detail:String(detail||'').slice(0,300)});}catch(e){console.warn('log',e);}
+  try{await CEN().doc('log_'+school+'_'+Date.now()+'_'+rnd()).set({ts:Date.now(),school:school,actor:(window.__acxStaff&&('staff:'+window.__acxStaff.login))||(typeof CU!=='undefined'&&CU&&CU.username)||'superadmin',action:action,detail:String(detail||'').slice(0,300)});}catch(e){console.warn('log',e);}
 }
 const ACT={school_create:'Դպրոցի ստեղծում',school_edit:'Դպրոցի խմբագրում',school_block:'Դպրոցի արգելափակում',school_unblock:'Դպրոցի վերականգնում',admin_pw_reset:'Ադմինի գաղտնաբառի վերականգնում',super_login:'Super Admin մուտք',face_consent:'Համաձայնություն (դեմքով նույնականացում)',face_request:'Նույնականացման հարցում',face_settings:'Նույնականացման կարգավորումներ',admin_pw_change:'Ադմինի գաղտնաբառի փոփոխում'};
 function modal(html,wide){const m=document.createElement('div');m.className='mdsc-mo';m.innerHTML='<div class="mdsc-md"'+(wide?' style="width:min(960px,100%)"':'')+'>'+html+'</div>';document.body.appendChild(m);return m;}
@@ -19194,13 +19194,18 @@ function openConsole(){
   let o=$('mdsc');if(!o){o=document.createElement('div');o.id='mdsc';o.className='mdsc';document.body.appendChild(o);}
   document.body.style.overflow='hidden';
   const a=$('aw');if(a)a.style.visibility='hidden';
-  S.tab='dash';paintShell();reload();
+  S.tab=(tabsFor()[0]||['dash'])[0];paintShell();reload();
 }
 function closeConsole(){const o=$('mdsc');if(o)o.remove();document.body.style.overflow='';const a=$('aw');if(a)a.style.visibility='';MDS.setCtx('');location.reload();}
+const ALLT=[['dash','Գլխավոր'],['sch','Դպրոցներ'],['face','Նույնականացում'],['stu','Աշակերտներ'],['dict','Բառարաններ'],['cc','Call Centre'],['staff','Աշխատակիցներ'],['log','Մատյան'],['set','Կարգավորումներ']];
+/* աշխատակիցը տեսնում է միայն իր թույլատրված բաժինները՝ Super Admin-ը՝ բոլորը */
+const STAFF_TABS={sch:'Դպրոցներ',face:'Նույնականացում',stu:'Աշակերտներ',dict:'Բառարաններ',cc:'Call Centre'};
+function canTab(k){const s=window.__acxStaff;if(!s)return true;return !!(STAFF_TABS[k]&&s.perms&&s.perms[k]);}
+function tabsFor(){return ALLT.filter(x=>canTab(x[0]));}
 function paintShell(){
   const o=$('mdsc');if(!o)return;
-  const T=[['dash','Գլխավոր'],['sch','Դպրոցներ'],['face','Նույնականացում'],['log','Մատյան'],['set','Կարգավորումներ']];
-  o.innerHTML='<div class="mdsc-top"><div><span class="mdsc-lg">🎓</span><div><h1>Acadrix Central</h1><small>Super Admin Console</small></div></div><div class="acts"><button class="btn bg2" id="mdsc-rf">⟳ Թարմացնել</button><button class="btn bd2" id="mdsc-out">Ելք</button></div></div>'
+  const T=tabsFor(),STF=window.__acxStaff||null;
+  o.innerHTML='<div class="mdsc-top"><div><span class="mdsc-lg">🎓</span><div><h1>Acadrix Central</h1><small>'+(STF?('Աշխատակից՝ '+E(STF.name)):'Super Admin Console')+'</small></div></div><div class="acts"><button class="btn bg2" id="mdsc-rf">⟳ Թարմացնել</button><button class="btn bd2" id="mdsc-out">Ելք</button></div></div>'
    +'<div class="mdsc-tabs">'+T.map(t=>'<button class="mdsc-tab'+(S.tab===t[0]?' on':'')+'" data-t="'+t[0]+'">'+t[1]+'</button>').join('')+'</div><div class="mdsc-body" id="mdsc-b"><div class="em">Բեռնվում է…</div></div>';
   o.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;paintShell();paintBody();});
   $('mdsc-rf').onclick=reload;$('mdsc-out').onclick=closeConsole;
@@ -19226,6 +19231,8 @@ async function reload(){
   const b=$('mdsc-b');if(b)b.innerHTML='<div class="em">Բեռնվում է…</div>';
   try{
     await loadReg();
+    const STF=window.__acxStaff;
+    if(STF&&!(STF.perms.sch||STF.perms.face||STF.perms.stu)){S.data={};paintBody();return;}
     const ids=[MAIN].concat(Object.keys(REGV.schools));
     const arr=await Promise.all(ids.map(id=>schoolData(id).catch(e=>({id,err:true,cnt:{teacher:0,student:0,parent:0,admin:0,other:0},total:0,ver:0,pend:0,fail:0,unv:0,g:0,avg:null,users:{},classes:{}}))));
     S.data={};arr.forEach(x=>S.data[x.id]=x);
@@ -19235,6 +19242,9 @@ async function reload(){
 function meta(id){return id===MAIN?{id:MAIN,name:REGV.main.name||'Հիմնական դպրոց (գործող)',code:'—',status:'active',main:true}:REGV.schools[id];}
 function paintBody(){
   const b=$('mdsc-b');if(!b||!S.data)return;
+  if(!tabsFor().some(x=>x[0]===S.tab)){const f=tabsFor()[0];if(f)S.tab=f[0];}
+  if(!canTab(S.tab)){b.innerHTML='<div class="em">Այս բաժինը ձեզ հասանելի չէ։</div>';return;}
+  if(window.acxTab&&window.acxTab[S.tab])return window.acxTab[S.tab](b,window.MDS.api.ctx());
   if(S.tab==='dash')return pDash(b);
   if(S.tab==='sch')return pSch(b);
   if(S.tab==='face')return pFace(b);
@@ -19631,7 +19641,8 @@ function paintFace(){
   b.querySelectorAll('[data-t]').forEach(x=>x.onclick=()=>{F.tab=x.dataset.t;paintFace();});
   const q=$('fa-q');if(q){q.oninput=function(){F.q=this.value;const p=this.selectionStart;paintFace();const n=$('fa-q');n.focus();n.setSelectionRange(p,p);};$('fa-s').onchange=function(){F.st=this.value;paintFace();};}
 }
-window.MDS.api={loadReg:loadReg,fvGet:fvGet,pbk:pbk,genPw:genPw,openConsole:openConsole,regv:()=>REGV};
+window.MDS.api={loadReg:loadReg,fvGet:fvGet,pbk:pbk,genPw:genPw,openConsole:openConsole,regv:()=>REGV,
+  ctx:()=>({S:S,CEN:CEN,RAW:RAW,E:E,kp:kp,modal:modal,pbk:pbk,mkSalt:mkSalt,genPw:genPw,log:log,fmt:fmt,meta:meta,reload:reload,paintBody:paintBody,keyOf:keyOf,loadReg:loadReg,regv:()=>REGV})};
 })();
 </script>
 
@@ -20600,7 +20611,366 @@ function build(){
 .acx-sp{color:#5f6068;font-size:22px;padding:0 10px}
 @media(max-width:480px){.acx-pr{flex-wrap:wrap}.acx-pa{width:100%;justify-content:flex-start}}
 </style>
+<style id="acx-staff-css">
+.acx-s-chips{display:flex;gap:4px;flex-wrap:wrap}
+.acx-s-chip{font-size:12px;padding:3px 9px;border-radius:999px;background:#ececf9;color:#3b35e0;white-space:nowrap}
+.acx-s-chip.off{background:#f1f1f3;color:#8a8a96;text-decoration:line-through}
+.acx-s-on{color:#1b7f3b;font-weight:600}.acx-s-off{color:#b3261e;font-weight:600}
+.acx-s-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.acx-s-grid label{display:block;font-size:12.5px;color:#5f6068;margin:0 0 3px}
+.acx-s-grid input,.acx-s-grid select,.acx-s-grid textarea,.acx-s-f input,.acx-s-f select,.acx-s-f textarea{width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid #c9c9d1;border-radius:10px;font:inherit;background:#fff;color:#111}
+.acx-s-perm{display:flex;flex-direction:column;gap:6px;margin:10px 0}
+.acx-s-perm label{display:flex;gap:9px;align-items:center;font-size:14px;color:#111}
+.acx-s-perm input{width:18px;height:18px;accent-color:#3b35e0}
+.acx-s-note{background:#fff8e1;border:1px solid #f3d98b;color:#5b4500;border-radius:12px;padding:11px 14px;font-size:13.5px;line-height:1.5;margin:0 0 14px}
+.acx-s-note.bad{background:#fdecea;border-color:#f1b4ae;color:#7a1c14}
+.acx-s-note.ok{background:#e9f7ee;border-color:#a8dbb9;color:#14532d}
+.acx-s-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.acx-s-split{display:grid;grid-template-columns:240px 1fr;gap:14px}
+@media(max-width:760px){.acx-s-split,.acx-s-grid{grid-template-columns:1fr}}
+.acx-s-li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 11px;border-radius:10px;cursor:pointer;border:1px solid transparent}
+.acx-s-li.on{background:#ececf9;border-color:#c9c9f0}.acx-s-li small{color:#8a8a96}
+.acx-s-trk{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid #eceef6}
+.acx-s-trk:last-child{border-bottom:0}.acx-s-trk audio{height:34px;max-width:100%}
+.acx-s-trk .nm{flex:1;min-width:140px;font-weight:600;word-break:break-word}
+.acx-s-dis{opacity:.5;pointer-events:none}
+.acx-s-pad{display:grid;grid-template-columns:repeat(3,56px);gap:8px;margin:8px 0}
+.acx-s-pad button{height:46px;border-radius:12px;border:1px solid #c9c9d1;background:#fff;font-size:17px}
+</style>
+<script id="acx-staff-js">
+/* Acadrix · Աշխատակիցներ, Բառարաններ, Աշակերտներ, Call Centre (Super Admin վահանակի նոր բաժիններ) */
+(function(){
+'use strict';
+const $=id=>document.getElementById(id);
+const E=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const A=()=>window.MDS.api.ctx();
+const PERMS=[['dict','Բառարաններ'],['sch','Դպրոցներ'],['face','Նույնականացումներ'],['stu','Աշակերտներ'],['cc','Call Centre']];
+const slug=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'')||'x';
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const MAX_MB=10, EXT=/\.(mp3|wav)$/i;
+const stOk=()=>{try{return !!(window.firebase&&firebase.storage&&firebase.storage());}catch(e){return false;}};
+const alertx=m=>alert(m);
+window.acxTab=window.acxTab||{};
+
+/* ================= Աշխատակիցների ցուցակ ================= */
+const sdoc=()=>A().CEN().doc('staff');
+let _sc=null,_st=0;
+async function readStaff(force){
+  if(!force&&_sc&&Date.now()-_st<30000)return _sc;
+  const s=await sdoc().get();_sc=(s.exists&&s.data().users)||{};_st=Date.now();return _sc;
+}
+function chips(p){return '<div class="acx-s-chips">'+PERMS.map(x=>'<span class="acx-s-chip'+(p&&p[x[0]]?'':' off')+'">'+x[1]+'</span>').join('')+'</div>';}
+
+/* --- Աշխատակցի մուտք՝ գործող մուտքի ձևով --- */
+let fails=0;
+async function staffLogin(u,p){
+  const users=await readStaff(false);
+  const rec=Object.values(users).find(x=>x&&String(x.login).toLowerCase()===u);
+  if(!rec)return false;
+  const le=$('le');const say=m=>{if(le){le.textContent=m;}};
+  if(fails)await new Promise(r=>setTimeout(r,Math.min(fails,5)*1000));
+  let ok=false;try{ok=(await window.MDS.api.pbk(p,rec.salt,rec.it||210000))===rec.ph;}catch(e){say('Այս բրաուզերը չի աջակցում անվտանգ մուտքը (պահանջվում է HTTPS)։');return true;}
+  if(!ok){fails++;return false;}              /* գուցե նույն մուտքանունով դպրոցի հաշիվ է՝ թող սովորական մուտքը ստուգի */
+  fails=0;
+  if(!rec.active){say('Այս հաշիվը անջատված է։ Դիմեք Super Admin-ին։');return true;}
+  window.__acxStaff={id:rec.id,name:((rec.first||'')+' '+(rec.last||'')).trim()||rec.login,login:rec.login,perms:rec.perms||{}};
+  const lp=$('lp');if(lp)lp.value='';
+  try{await A().log('main','staff_login',rec.login);}catch(e){}
+  window.MDS.api.openConsole();
+  return true;
+}
+(function(){
+  const w=()=>{
+    const o=window.login;if(typeof o!=='function')return setTimeout(w,300);
+    if(o.__acxS)return;
+    const f=function(){
+      const u=String((($('lu')||{}).value)||'').trim().toLowerCase(),p=String((($('lp')||{}).value)||'');
+      if(!u||!p||u==='superadmin'||u==='admin')return o.apply(this,arguments);
+      const self=this,args=arguments;
+      staffLogin(u,p).then(h=>{if(!h)o.apply(self,args);}).catch(()=>o.apply(self,args));
+    };
+    f.__acxS=1;window.login=f;
+  };
+  setTimeout(w,900);
+})();
+
+/* --- «Աշխատակիցներ» ներդիր (միայն Super Admin) --- */
+window.acxTab.staff=async function(b,c){
+  b.innerHTML='<div class="em">Բեռնվում է…</div>';
+  let users;try{users=await readStaff(true);}catch(e){b.innerHTML='<div class="em">Չհաջողվեց բեռնել աշխատակիցներին։ Ստուգեք կապը։</div>';return;}
+  const list=Object.values(users).sort((a,z)=>String(a.last||a.login).localeCompare(String(z.last||z.login),'hy'));
+  b.innerHTML='<div class="mdsc-bar"><div class="acts"><button class="btn bp2" id="st-add">+ Ավելացնել աշխատակից</button></div></div>'
+   +'<div class="acx-s-note">Աշխատակիցը մտնում է <b>նույն մուտքի էջից</b>՝ իր մուտքանունով և գաղտնաբառով, և տեսնում է միայն իրեն թույլատրված բաժինները։ Հասանելիությունը ստուգվում է կայքի ներսում․ Firebase Security Rules-ի մակարդակով պաշտպանության համար պետք է Firebase Authentication (տե՛ս Call Centre → Պահանջներ)։</div>'
+   +(list.length?'<div class="tw"><table><thead><tr><th>Անուն</th><th>Մուտքանուն</th><th>Կարգավիճակ</th><th>Հասանելի բաժիններ</th><th></th></tr></thead><tbody>'
+    +list.map(u=>'<tr><td>'+E((u.first||'')+' '+(u.last||''))+'</td><td>'+E(u.login)+'</td><td class="'+(u.active?'acx-s-on':'acx-s-off')+'">'+(u.active?'Ակտիվ':'Անջատված')+'</td><td>'+chips(u.perms)+'</td>'
+      +'<td><div class="acx-s-row"><button class="btn bg2" data-e="'+E(u.id)+'">Խմբագրել</button><button class="btn '+(u.active?'bd2':'bp2')+'" data-t="'+E(u.id)+'">'+(u.active?'Անջատել':'Ակտիվացնել')+'</button></div></td></tr>').join('')
+    +'</tbody></table></div>':'<div class="em">Աշխատակիցներ դեռ չկան։</div>');
+  $('st-add').onclick=()=>form(null,c,users);
+  b.querySelectorAll('[data-e]').forEach(x=>x.onclick=()=>form(users[x.dataset.e],c,users));
+  b.querySelectorAll('[data-t]').forEach(x=>x.onclick=async()=>{
+    const u=users[x.dataset.t];if(!u)return;
+    try{await sdoc().update({['users.'+u.id+'.active']:!u.active,['users.'+u.id+'.updated']:Date.now()});await c.log('main',u.active?'staff_off':'staff_on',u.login);}catch(e){alertx('Չհաջողվեց պահպանել։');}
+    window.acxTab.staff(b,c);
+  });
+};
+function form(u,c,users){
+  const edit=!!u;u=u||{perms:{},active:true};
+  const m=c.modal('<h3>'+(edit?'Խմբագրել աշխատակցին':'Նոր աշխատակից')+'</h3>'
+   +'<div class="acx-s-grid"><div><label>Անուն</label><input id="sf-f" value="'+E(u.first||'')+'"></div><div><label>Ազգանուն</label><input id="sf-l" value="'+E(u.last||'')+'"></div>'
+   +'<div><label>Մուտքանուն (էլ. փոստ կամ անուն)</label><input id="sf-u" value="'+E(u.login||'')+'"'+(edit?' disabled':'')+' autocapitalize="none"></div>'
+   +'<div><label>'+(edit?'Նոր գաղտնաբառ (դատարկ՝ անփոփոխ)':'Գաղտնաբառ')+'</label><div class="acx-s-row" style="flex-wrap:nowrap"><input id="sf-p" type="text" autocomplete="off"><button class="btn bg2" id="sf-g" type="button">Ստեղծել</button></div></div></div>'
+   +'<div class="acx-s-perm"><b style="font-size:13.5px">Հասանելի բաժիններ</b>'+PERMS.map(x=>'<label><input type="checkbox" data-p="'+x[0]+'"'+(u.perms&&u.perms[x[0]]?' checked':'')+'> '+x[1]+'</label>').join('')
+   +'<label style="margin-top:6px"><input type="checkbox" id="sf-a"'+(u.active?' checked':'')+'> Հաշիվը ակտիվ է</label></div>'
+   +'<div id="sf-e" style="color:#b3261e;min-height:20px;font-size:13.5px"></div>'
+   +'<div class="acx-s-row" style="justify-content:flex-end"><button class="btn bg2" id="sf-c">Չեղարկել</button><button class="btn bp2" id="sf-s">Պահպանել</button></div>');
+  $('sf-c').onclick=()=>m.remove();
+  $('sf-g').onclick=()=>{$('sf-p').value=c.genPw();};
+  if(!edit)$('sf-p').value=c.genPw();
+  $('sf-s').onclick=async()=>{
+    const er=t=>{$('sf-e').textContent=t;};
+    const first=$('sf-f').value.trim(),last=$('sf-l').value.trim(),login=(edit?u.login:$('sf-u').value.trim()),pw=$('sf-p').value;
+    if(!first||!last){er('Լրացրեք անունը և ազգանունը։');return;}
+    if(!edit){
+      if(!/^[A-Za-z0-9._@+-]{3,60}$/.test(login)){er('Մուտքանունը՝ 3–60 նիշ, լատինատառ, թվեր կամ . _ @ + -');return;}
+      const low=login.toLowerCase();
+      if(low==='superadmin'||low==='admin'){er('Այս մուտքանունը պահպանված է։');return;}
+      if(Object.values(users).some(x=>String(x.login).toLowerCase()===low)){er('Այդպիսի մուտքանունով աշխատակից արդեն կա։');return;}
+    }
+    if(!edit||pw){
+      if(pw.length<8||!/[A-Z]/.test(pw)||!/[a-z]/.test(pw)||!/\d/.test(pw)){er('Գաղտնաբառը՝ առնվազն 8 նիշ, մեծատառ, փոքրատառ և թիվ։');return;}
+    }
+    const perms={};m.querySelectorAll('[data-p]').forEach(x=>{perms[x.dataset.p]=!!x.checked;});
+    $('sf-s').disabled=true;er('Պահպանվում է…');
+    try{
+      const id=edit?u.id:slug(login);
+      const rec={id:id,first:first,last:last,login:login,active:$('sf-a').checked,perms:perms,updated:Date.now()};
+      if(!edit)rec.created=Date.now();
+      if(pw){rec.salt=c.mkSalt();rec.it=210000;rec.ph=await c.pbk(pw,rec.salt,rec.it);}
+      await sdoc().set({users:{[id]:rec}},{merge:true});
+      await c.log('main',edit?'staff_edit':'staff_add',login);
+      _sc=null;
+      if(!edit){
+        m.querySelector('.mdsc-md').innerHTML='<h3>Աշխատակիցը ավելացվեց</h3><p>Տվեք նրան այս տվյալները (գաղտնաբառը այլևս չի ցուցադրվի)․</p><div class="acx-s-note ok"><b>Մուտքանուն՝</b> '+E(login)+'<br><b>Գաղտնաբառ՝</b> <span style="user-select:all">'+E(pw)+'</span></div><div class="acx-s-row" style="justify-content:flex-end"><button class="btn bp2" id="sf-d">Փակել</button></div>';
+        $('sf-d').onclick=()=>m.remove();
+      }else m.remove();
+      window.acxTab.staff($('mdsc-b'),c);
+    }catch(e){console.error(e);er('Չհաջողվեց պահպանել։ Ստուգեք կապը։');$('sf-s').disabled=false;}
+  };
+}
+
+/* ================= Բառարաններ ================= */
+const ddoc=()=>A().CEN().doc('dicts');
+const DS={sel:null,q:''};
+window.acxTab.dict=async function(b,c){
+  b.innerHTML='<div class="em">Բեռնվում է…</div>';
+  let lists;try{const s=await ddoc().get();lists=(s.exists&&s.data().lists)||{};}catch(e){b.innerHTML='<div class="em">Չհաջողվեց բեռնել բառարանները։</div>';return;}
+  const ids=Object.keys(lists).sort((a,z)=>String(lists[a].name).localeCompare(String(lists[z].name),'hy'));
+  if(!DS.sel||!lists[DS.sel])DS.sel=ids[0]||null;
+  const cur=DS.sel&&lists[DS.sel];
+  const items=cur?Object.values(cur.items||{}).sort((a,z)=>(a.ord||0)-(z.ord||0)):[];
+  const q=DS.q.trim().toLowerCase();const shown=items.filter(x=>!q||String(x.v).toLowerCase().includes(q));
+  b.innerHTML='<div class="acx-s-split"><div class="mdsc-card" style="margin:0"><h3>Բառարաններ</h3>'
+   +'<div class="acx-s-row" style="margin-bottom:10px"><input id="dc-n" placeholder="Նոր բառարանի անուն" style="flex:1;min-width:0;padding:8px 10px;border:1px solid #c9c9d1;border-radius:10px"><button class="btn bp2" id="dc-a">+</button></div>'
+   +(ids.length?ids.map(i=>'<div class="acx-s-li'+(i===DS.sel?' on':'')+'" data-i="'+E(i)+'"><span>'+E(lists[i].name)+'</span><small>'+Object.keys(lists[i].items||{}).length+'</small></div>').join(''):'<div class="em">Դեռ չկա։</div>')+'</div>'
+   +'<div class="mdsc-card" style="margin:0">'+(cur?('<div class="acx-s-row" style="justify-content:space-between"><h3 style="margin:0">'+E(cur.name)+'</h3><div class="acx-s-row"><button class="btn bg2" id="dc-rn">Վերանվանել</button><button class="btn bd2" id="dc-dl">Ջնջել բառարանը</button></div></div>'
+     +'<div class="acx-s-row" style="margin:12px 0"><input id="dc-iv" placeholder="Նոր արժեք" style="flex:1;min-width:140px;padding:8px 10px;border:1px solid #c9c9d1;border-radius:10px"><button class="btn bp2" id="dc-ia">Ավելացնել</button></div>'
+     +(items.length>6?'<input id="dc-q" placeholder="Որոնել…" value="'+E(DS.q)+'" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #c9c9d1;border-radius:10px;margin-bottom:10px">':'')
+     +(shown.length?'<div class="tw"><table><thead><tr><th>Արժեք</th><th style="width:170px"></th></tr></thead><tbody>'+shown.map(x=>'<tr><td>'+E(x.v)+'</td><td><div class="acx-s-row"><button class="btn bg2" data-ie="'+E(x.id)+'">Փոխել</button><button class="btn bd2" data-id="'+E(x.id)+'">Ջնջել</button></div></td></tr>').join('')+'</tbody></table></div>':'<div class="em">Արժեքներ չկան։</div>'))
+     :'<div class="em">Ստեղծեք առաջին բառարանը ձախից (օր.՝ «Զանգի թեմաներ», «Դասարանների տեսակներ»)։</div>')+'</div></div>';
+  const redo=()=>window.acxTab.dict(b,c);
+  $('dc-a').onclick=async()=>{const n=$('dc-n').value.trim();if(!n)return;const id='d'+uid();try{await ddoc().set({lists:{[id]:{id:id,name:n,items:{}}}},{merge:true});DS.sel=id;}catch(e){alertx('Չհաջողվեց։');}redo();};
+  b.querySelectorAll('[data-i]').forEach(x=>x.onclick=()=>{DS.sel=x.dataset.i;DS.q='';redo();});
+  if(!cur)return;
+  $('dc-rn').onclick=async()=>{const n=prompt('Նոր անուն',cur.name);if(!n||!n.trim())return;try{await ddoc().update({['lists.'+cur.id+'.name']:n.trim()});}catch(e){alertx('Չհաջողվեց։');}redo();};
+  $('dc-dl').onclick=async()=>{if(!confirm('Ջնջե՞լ «'+cur.name+'» բառարանը և նրա բոլոր արժեքները։'))return;try{await ddoc().update({['lists.'+cur.id]:firebase.firestore.FieldValue.delete()});DS.sel=null;}catch(e){alertx('Չհաջողվեց։');}redo();};
+  const add=async()=>{const v=$('dc-iv').value.trim();if(!v)return;if(items.some(x=>String(x.v).toLowerCase()===v.toLowerCase())){alertx('Այդ արժեքն արդեն կա։');return;}const iid='i'+uid();try{await ddoc().update({['lists.'+cur.id+'.items.'+iid]:{id:iid,v:v,ord:Date.now()}});}catch(e){alertx('Չհաջողվեց։');}redo();};
+  $('dc-ia').onclick=add;$('dc-iv').onkeydown=e=>{if(e.key==='Enter')add();};
+  const qi=$('dc-q');if(qi)qi.oninput=function(){DS.q=this.value;const p=this.selectionStart;redo().then?0:0;setTimeout(()=>{const n=$('dc-q');if(n){n.focus();try{n.setSelectionRange(p,p);}catch(e){}}},120);};
+  b.querySelectorAll('[data-ie]').forEach(x=>x.onclick=async()=>{const it=cur.items[x.dataset.ie];const v=prompt('Նոր արժեք',it.v);if(!v||!v.trim())return;try{await ddoc().update({['lists.'+cur.id+'.items.'+it.id+'.v']:v.trim()});}catch(e){alertx('Չհաջողվեց։');}redo();});
+  b.querySelectorAll('[data-id]').forEach(x=>x.onclick=async()=>{if(!confirm('Ջնջե՞լ արժեքը։'))return;try{await ddoc().update({['lists.'+cur.id+'.items.'+x.dataset.id]:firebase.firestore.FieldValue.delete()});}catch(e){alertx('Չհաջողվեց։');}redo();});
+};
+
+/* ================= Աշակերտներ (կարդալու համար) ================= */
+const SS={sch:'',q:''};
+window.acxTab.stu=function(b,c){
+  const data=c.S.data||{};const ids=Object.keys(data);
+  const rows=[];
+  ids.forEach(id=>{const d=data[id];const m=c.meta(id)||{};Object.keys(d.users||{}).forEach(k=>{const u=d.users[k];if(u&&u.role==='student')rows.push({sid:id,sn:m.name||id,k:k,n:u.name||k,cls:u.class||'',lg:String(u.login||k).replace(/_t$|_s$/,''),linked:!!u.linked});});});
+  const q=SS.q.trim().toLowerCase();
+  const ls=rows.filter(r=>(!SS.sch||r.sid===SS.sch)&&(!q||(r.n+' '+r.lg+' '+r.cls+' '+r.sn).toLowerCase().includes(q)));
+  b.innerHTML='<div class="mdsc-bar"><div class="acts"><input id="su-q" placeholder="Որոնել՝ անուն, դասարան…" value="'+E(SS.q)+'"><select id="su-s"><option value="">Բոլոր դպրոցները</option>'+ids.map(id=>'<option value="'+E(id)+'"'+(SS.sch===id?' selected':'')+'>'+E((c.meta(id)||{}).name||id)+'</option>').join('')+'</select></div></div>'
+   +'<div class="acx-s-note">Միայն դիտման համար։ Ցուցադրվում է '+ls.length+' աշակերտ'+(ls.length>300?' (առաջին 300-ը)':'')+'։</div>'
+   +(ls.length?'<div class="tw"><table><thead><tr><th>Դպրոց</th><th>Աշակերտ</th><th>Դասարան</th><th>Մուտքանուն</th><th>Կոդով կապակցված</th></tr></thead><tbody>'+ls.slice(0,300).map(r=>'<tr><td>'+E(r.sn)+'</td><td>'+E(r.n)+'</td><td>'+E(r.cls||'—')+'</td><td>'+E(r.lg)+'</td><td>'+(r.linked?'Այո':'Ոչ')+'</td></tr>').join('')+'</tbody></table></div>':'<div class="em">Աշակերտներ չեն գտնվել։</div>');
+  const qi=$('su-q');qi.oninput=function(){SS.q=this.value;const p=this.selectionStart;window.acxTab.stu(b,c);const n=$('su-q');n.focus();try{n.setSelectionRange(p,p);}catch(e){}};
+  $('su-s').onchange=function(){SS.sch=this.value;window.acxTab.stu(b,c);};
+};
+
+/* ================= Call Centre ================= */
+const CC={sub:'panel',op:null,ops:{}};
+const IVR_DEF={
+  hy:{text:'Բարի գալուստ AUREX սպասարկման կենտրոն։ Հայերենով սպասարկում ստանալու համար ասեք՝ մեկ։ Անգլերենով սպասարկում ստանալու համար ասեք՝ երկու։ Մեր օպերատորի հետ կապ հաստատելու համար խնդրում ենք սպասել գծում։',mode:'tts',url:'',path:''},
+  en:{text:'Welcome to the AUREX service center. To receive service in Armenian, say one. To receive service in English, say two. To speak with an operator, please stay on the line.',mode:'tts',url:'',path:''},
+  words:{one:'մեկ, 1, one',two:'երկու, 2, two'},retries:3,fallback:'operator'
+};
+const opId=()=>window.__acxStaff?window.__acxStaff.id:(CC.op||'super');
+const mdoc=id=>A().CEN().doc('ccm_'+id);
+const odoc=id=>A().CEN().doc('ccop_'+id);
+const ivrdoc=()=>A().CEN().doc('ccivr');
+async function upload(file,path){
+  if(!stOk())throw new Error('Firebase Storage-ը այս կայքում հասանելի չէ։');
+  if(!EXT.test(file.name))throw new Error('Թույլատրվում են միայն MP3 և WAV ֆայլեր։');
+  if(file.size>MAX_MB*1024*1024)throw new Error('Ֆայլը մեծ է '+MAX_MB+' ՄԲ-ից։');
+  const ref=firebase.storage().ref(path);
+  await ref.put(file,{contentType:file.type||(/\.wav$/i.test(file.name)?'audio/wav':'audio/mpeg')});
+  return await ref.getDownloadURL();
+}
+const TEL=()=>window.ACX_TELEPHONY||null;
+const REQ_NOTE='<div class="acx-s-note bad"><b>Հեռախոսային ծառայությունը միացված չէ։</b> Իրական զանգերը (մուտքային/ելքային, պատասխանել, ավարտել, սպասման մեջ դնել, փոխանցել, հերթ, IVR-ի ձայնի ճանաչում) աշխատում են միայն հեռախոսային ծառայության (Twilio, Telnyx կամ SIP/PBX) և backend-ի միջոցով, որոնք այս կայքում դեռ չկան։ Ինչն է անհրաժեշտ՝ ներքևի «Պահանջներ» ներդիրում։ Ստորև ցուցադրված կառավարման կոճակները միանում են միայն ծառայությունը միացնելուց հետո։</div>';
+window.acxTab.cc=async function(b,c){
+  const staff=window.__acxStaff;
+  if(!staff&&!CC.op)CC.op='super';
+  const subs=[['panel','Վահանակ'],['music','Սպասման երաժշտություն'],['ivr','IVR ողջույն'],['hist','Զանգերի պատմություն'],['req','Պահանջներ']];
+  b.innerHTML='<div class="mdsc-tabs" style="padding:0 0 12px">'+subs.map(s=>'<button class="mdsc-tab'+(CC.sub===s[0]?' on':'')+'" data-cs="'+s[0]+'">'+s[1]+'</button>').join('')+'</div><div id="cc-b"><div class="em">Բեռնվում է…</div></div>';
+  b.querySelectorAll('[data-cs]').forEach(x=>x.onclick=()=>{CC.sub=x.dataset.cs;window.acxTab.cc(b,c);});
+  const host=$('cc-b');
+  try{
+    if(CC.sub==='panel')await ccPanel(host,c);
+    else if(CC.sub==='music')await ccMusic(host,c);
+    else if(CC.sub==='ivr')await ccIvr(host,c);
+    else if(CC.sub==='hist')await ccHist(host,c);
+    else ccReq(host);
+  }catch(e){console.error(e);host.innerHTML='<div class="em">Չհաջողվեց բեռնել։ Ստուգեք կապը։</div>';}
+};
+const ST_LBL={online:'Առցանց',busy:'Զբաղված',offline:'Անջատված'};
+async function ccPanel(h,c){
+  const tel=TEL();const id=opId();
+  /* օպերատորների կարգավիճակ՝ իրական, պահվում է Firebase-ում */
+  const a='ccop_',z=a+'\uf8ff';let ops=[];
+  try{const q=await c.CEN().where(firebase.firestore.FieldPath.documentId(),'>=',a).where(firebase.firestore.FieldPath.documentId(),'<=',z).get();q.forEach(x=>ops.push(x.data()));}catch(e){}
+  const mine=ops.find(o=>o.id===id)||{status:'offline'};
+  const dis=tel?'':' disabled';
+  h.innerHTML=(tel?'<div class="acx-s-note ok">Հեռախոսային ծառայությունը միացված է։</div>':REQ_NOTE)
+   +'<div class="acx-s-split"><div class="mdsc-card" style="margin:0"><h3>Իմ կարգավիճակը</h3>'
+   +'<div class="acx-s-f"><select id="cp-st"><option value="online">Առցանց՝ պատրաստ եմ զանգերի</option><option value="busy">Զբաղված</option><option value="offline">Անջատված</option></select></div>'
+   +'<p class="mdsc-note" style="margin-top:8px">Կարգավիճակը պահվում է և տեսանելի է մյուս օպերատորներին։</p></div>'
+   +'<div class="mdsc-card" style="margin:0"><h3>Զանգի կառավարում</h3>'
+   +'<div class="acx-s-row"><input id="cp-num" placeholder="+374…" style="flex:1;min-width:150px;padding:9px 11px;border:1px solid #c9c9d1;border-radius:10px"'+dis+'><button class="btn bp2" id="cp-dial"'+dis+'>Զանգահարել</button></div>'
+   +'<div class="acx-s-row" style="margin-top:10px"><button class="btn bp2" id="cp-ans"'+dis+'>Պատասխանել</button><button class="btn bd2" id="cp-end"'+dis+'>Ավարտել</button><button class="btn bg2" id="cp-hold"'+dis+'>Սպասման մեջ դնել</button><button class="btn bg2" id="cp-res"'+dis+'>Վերադարձնել խոսակցությունը</button><button class="btn bg2" id="cp-tr"'+dis+'>Փոխանցել օպերատորին</button></div>'
+   +'<div style="margin-top:12px;font-size:13.5px;color:#5f6068">Զանգի տևողություն՝ <b id="cp-dur">—</b></div></div></div>'
+   +'<div class="acx-s-split" style="margin-top:14px"><div class="mdsc-card" style="margin:0"><h3>Զանգերի հերթ</h3><p class="mdsc-note">'+(tel&&tel.queue?'':'Հերթը կցուցադրվի հեռախոսային ծառայությունը միացնելուց հետո։ Այսօր իրական հերթ չկա։')+'</p><div id="cp-q"></div></div>'
+   +'<div class="mdsc-card" style="margin:0"><h3>Օպերատորներ</h3>'+(ops.length?'<div class="tw"><table><thead><tr><th>Օպերատոր</th><th>Կարգավիճակ</th><th>Վերջին փոփոխություն</th></tr></thead><tbody>'+ops.sort((x,y)=>String(x.name).localeCompare(String(y.name),'hy')).map(o=>'<tr><td>'+E(o.name||o.id)+'</td><td>'+E(ST_LBL[o.status]||o.status)+'</td><td>'+E(c.fmt(o.at))+'</td></tr>').join('')+'</tbody></table></div>':'<div class="em">Օպերատորներ դեռ չկան։</div>')+'</div></div>';
+  $('cp-st').value=mine.status||'offline';
+  $('cp-st').onchange=async function(){
+    try{await odoc(id).set({id:id,name:window.__acxStaff?window.__acxStaff.name:'Super Admin',status:this.value,at:Date.now()});}catch(e){alertx('Չհաջողվեց պահպանել կարգավիճակը։');}
+    ccPanel(h,c);
+  };
+  if(tel){ /* կոճակները՝ միայն ադապտերի իրական մեթոդներին */
+    const bind=(i,fn)=>{const e=$(i);if(e&&typeof tel[fn]==='function')e.onclick=()=>tel[fn]($('cp-num').value);else if(e)e.disabled=true;};
+    bind('cp-dial','dial');bind('cp-ans','answer');bind('cp-end','hangup');bind('cp-hold','hold');bind('cp-res','resume');bind('cp-tr','transfer');
+  }
+}
+async function ccMusic(h,c){
+  const id=opId();
+  let ops={};if(!window.__acxStaff){try{const s=await readStaff(true);Object.values(s).forEach(u=>ops[u.id]=((u.first||'')+' '+(u.last||'')).trim()||u.login);}catch(e){}}
+  const s=await mdoc(id).get();const d=s.exists?s.data():{};
+  const tr=Object.values(d.tracks||{}).sort((x,y)=>(x.at||0)-(y.at||0));
+  const vol=typeof d.vol==='number'?d.vol:70;
+  h.innerHTML=(stOk()?'':'<div class="acx-s-note bad">Firebase Storage-ը այս կայքում հասանելի չէ՝ վերբեռնումը չի աշխատի։ Միացրեք Storage-ը Firebase Console-ում։</div>')
+   +'<div class="acx-s-note">Սպասման երաժշտությունը <b>անհատական է</b>՝ յուրաքանչյուր աշխատակից տեսնում և կառավարում է միայն իր երգերը։ Հաճախորդի զանգի մեջ այն կհնչի միայն հեռախոսային ծառայությունը միացնելուց հետո («Պահանջներ»)։ Թույլատրվում է MP3/WAV, առավելագույնը '+MAX_MB+' ՄԲ։</div>'
+   +(!window.__acxStaff?'<div class="acx-s-f" style="margin-bottom:12px;max-width:340px"><label style="font-size:12.5px;color:#5f6068">Օպերատոր (Super Admin-ը կարող է կառավարել ցանկացածինը)</label><select id="mu-op"><option value="super">Super Admin</option>'+Object.keys(ops).map(k=>'<option value="'+E(k)+'">'+E(ops[k])+'</option>').join('')+'</select></div>':'')
+   +'<div class="mdsc-card"><div class="acx-s-row"><label class="btn bp2" style="cursor:pointer">+ Վերբեռնել երգ<input type="file" id="mu-f" accept=".mp3,.wav,audio/mpeg,audio/wav" hidden></label><span id="mu-m" style="font-size:13.5px;color:#5f6068"></span></div>'
+   +'<div style="margin:14px 0 4px;font-size:13.5px">Ձայնի բարձրությունը՝ <b id="mu-vv">'+vol+'%</b></div><input type="range" id="mu-v" min="0" max="100" value="'+vol+'" style="width:min(320px,100%)"></div>'
+   +'<div class="mdsc-card"><h3>Իմ երգերը</h3>'+(tr.length?tr.map(t=>'<div class="acx-s-trk"><label style="display:flex;align-items:center;gap:6px"><input type="radio" name="mu-main" data-m="'+E(t.id)+'"'+(d.main===t.id?' checked':'')+'> հիմնական</label><span class="nm">'+E(t.name)+'<br><small style="font-weight:400;color:#8a8a96">'+Math.round((t.size||0)/1024)+' ԿԲ</small></span><audio controls preload="none" src="'+E(t.url)+'" data-a="1"></audio><button class="btn bg2" data-rn="'+E(t.id)+'">Վերանվանել</button><button class="btn bd2" data-dl="'+E(t.id)+'">Ջնջել</button></div>').join(''):'<div class="em">Երգեր դեռ չկան։</div>')+'</div>';
+  const redo=()=>ccMusic(h,c);
+  const opSel=$('mu-op');if(opSel){opSel.value=CC.op||'super';opSel.onchange=function(){CC.op=this.value;redo();};}
+  const apply=()=>h.querySelectorAll('audio[data-a]').forEach(a=>a.volume=($('mu-v').value||70)/100);apply();
+  $('mu-v').oninput=function(){$('mu-vv').textContent=this.value+'%';apply();};
+  $('mu-v').onchange=async function(){try{await mdoc(id).set({vol:+this.value,opId:id},{merge:true});}catch(e){alertx('Չհաջողվեց պահպանել։');}};
+  $('mu-f').onchange=async function(){
+    const f=this.files&&this.files[0];if(!f)return;const m=$('mu-m');
+    try{
+      m.textContent='Վերբեռնվում է…';
+      const tid='t'+uid();const ext=(f.name.match(/\.(mp3|wav)$/i)||['','mp3'])[1].toLowerCase();
+      const path='callcentre/'+id+'/'+tid+'.'+ext;
+      const url=await upload(f,path);
+      const rec={id:tid,name:f.name.replace(/\.(mp3|wav)$/i,''),url:url,path:path,size:f.size,type:f.type||'',at:Date.now(),opId:id};
+      const upd={opId:id,['tracks.'+tid]:rec};if(!d.main)upd.main=tid;
+      try{await mdoc(id).update(upd);}catch(e){await mdoc(id).set({opId:id,tracks:{[tid]:rec},main:d.main||tid},{merge:true});}
+      redo();
+    }catch(e){console.error(e);m.textContent=e&&e.message?e.message:'Չհաջողվեց վերբեռնել։';}
+  };
+  h.querySelectorAll('[data-m]').forEach(x=>x.onchange=async()=>{try{await mdoc(id).set({main:x.dataset.m,opId:id},{merge:true});}catch(e){alertx('Չհաջողվեց։');}});
+  h.querySelectorAll('[data-rn]').forEach(x=>x.onclick=async()=>{const t=d.tracks[x.dataset.rn];const n=prompt('Նոր անուն',t.name);if(!n||!n.trim())return;try{await mdoc(id).update({['tracks.'+t.id+'.name']:n.trim()});}catch(e){alertx('Չհաջողվեց։');}redo();});
+  h.querySelectorAll('[data-dl]').forEach(x=>x.onclick=async()=>{
+    const t=d.tracks[x.dataset.dl];if(!confirm('Ջնջե՞լ «'+t.name+'» երգը։'))return;
+    try{if(stOk()&&t.path){try{await firebase.storage().ref(t.path).delete();}catch(e){if(!(e&&e.code==='storage/object-not-found'))throw e;}}
+      const u={['tracks.'+t.id]:firebase.firestore.FieldValue.delete()};if(d.main===t.id)u.main=firebase.firestore.FieldValue.delete();await mdoc(id).update(u);}catch(e){console.error(e);alertx('Չհաջողվեց ջնջել։');}
+    redo();
+  });
+}
+async function ccIvr(h,c){
+  const s=await ivrdoc().get();const d=s.exists?s.data():{};
+  const v={hy:{...IVR_DEF.hy,...(d.hy||{})},en:{...IVR_DEF.en,...(d.en||{})},words:{...IVR_DEF.words,...(d.words||{})},retries:d.retries||IVR_DEF.retries};
+  const ro=!!window.__acxStaff,dis=ro?' disabled':'';
+  h.innerHTML='<div class="acx-s-note">Սա մուտքային զանգերի ավտոմատ ողջույնի և լեզվի ընտրության կարգավորումն է։ Այն <b>պահվում է այստեղ և օգտագործվելու է հեռախոսային ծառայության կողմից</b>․ ձայնը և «մեկ»/«երկու» բառերի ճանաչումը կաշխատեն միայն ծառայությունը միացնելուց հետո։ Նախադիտումը դիտարկիչի ձայնային սինթեզն է և կարող է չաջակցել հայերենին։'+(ro?' Խմբագրել կարող է միայն Super Admin-ը։':'')+'</div>'
+   +'<div class="mdsc-card"><h3>Հայերեն ողջույն</h3><div class="acx-s-f"><textarea id="iv-hy" rows="5"'+dis+'>'+E(v.hy.text)+'</textarea></div>'
+   +'<div class="acx-s-row" style="margin-top:8px"><button class="btn bg2" id="iv-ph">▶ Նախադիտել</button>'+(ro?'':'<label class="btn bg2" style="cursor:pointer">Վերբեռնել ձայնագրված ողջույն (MP3/WAV)<input type="file" id="iv-fh" accept=".mp3,.wav" hidden></label>')
+   +'<label style="display:flex;gap:6px;align-items:center;font-size:13.5px"><input type="checkbox" id="iv-mh"'+(v.hy.mode==='file'&&v.hy.url?' checked':'')+(v.hy.url?'':' disabled')+dis+'> Օգտագործել ձայնագրվածը</label></div>'+(v.hy.url?'<audio controls src="'+E(v.hy.url)+'" style="margin-top:8px;max-width:100%"></audio>':'')+'</div>'
+   +'<div class="mdsc-card"><h3>Անգլերեն ողջույն</h3><div class="acx-s-f"><textarea id="iv-en" rows="4"'+dis+'>'+E(v.en.text)+'</textarea></div>'
+   +'<div class="acx-s-row" style="margin-top:8px"><button class="btn bg2" id="iv-pe">▶ Preview</button>'+(ro?'':'<label class="btn bg2" style="cursor:pointer">Վերբեռնել ձայնագրված ողջույն (MP3/WAV)<input type="file" id="iv-fe" accept=".mp3,.wav" hidden></label>')
+   +'<label style="display:flex;gap:6px;align-items:center;font-size:13.5px"><input type="checkbox" id="iv-me"'+(v.en.mode==='file'&&v.en.url?' checked':'')+(v.en.url?'':' disabled')+dis+'> Օգտագործել ձայնագրվածը</label></div>'+(v.en.url?'<audio controls src="'+E(v.en.url)+'" style="margin-top:8px;max-width:100%"></audio>':'')+'</div>'
+   +'<div class="mdsc-card"><h3>Ընտրության կանոններ</h3><div class="acx-s-grid acx-s-f"><div><label>«1» → Հայերեն. ճանաչվող բառեր</label><input id="iv-w1" value="'+E(v.words.one)+'"'+dis+'></div><div><label>«2» → Անգլերեն. ճանաչվող բառեր</label><input id="iv-w2" value="'+E(v.words.two)+'"'+dis+'></div>'
+   +'<div><label>Կրկնությունների առավելագույն թիվ</label><input id="iv-r" type="number" min="1" max="5" value="'+v.retries+'"'+dis+'></div><div><label>Չճանաչելու դեպքում</label><select id="iv-f"'+dis+'><option>Միացնել օպերատորին</option></select></div></div>'
+   +'<p class="mdsc-note" style="margin-top:8px">Հոսքը՝ ողջույն → հաճախորդն ասում է «մեկ»/«երկու» → համապատասխան լեզվի հերթ → ազատ օպերատոր։ Եթե բառը չի ճանաչվում՝ հարցումը կրկնվում է մինչև սահմանված թիվը, հետո հաճախորդը միանում է օպերատորին։ Օպերատորի զբաղվածության դեպքում հաճախորդը սպասում է հերթում՝ լսելով սպասման երաժշտությունը։</p>'
+   +'<div id="iv-m" style="min-height:20px;font-size:13.5px;color:#b3261e"></div>'+(ro?'':'<div class="acx-s-row" style="justify-content:flex-end"><button class="btn bp2" id="iv-s">Պահպանել</button></div>')+'</div>';
+  const speak=(txt,lang)=>{
+    try{const ss=window.speechSynthesis;if(!ss){$('iv-m').textContent='Այս դիտարկիչը ձայնային սինթեզ չունի։';return;}
+      const u=new SpeechSynthesisUtterance(txt);u.lang=lang;const vs=ss.getVoices();const ok=vs.some(x=>x.lang&&x.lang.toLowerCase().indexOf(lang.slice(0,2).toLowerCase())===0);
+      $('iv-m').textContent=ok?'':'Այս սարքում '+lang+' ձայն չկա՝ նախադիտումը կարող է չհնչել։ Իրական զանգի համար օգտագործեք ձայնագրված ողջույն կամ ծառայության սինթեզը։';
+      ss.cancel();ss.speak(u);}catch(e){$('iv-m').textContent='Նախադիտումը հնարավոր չէ։';}
+  };
+  $('iv-ph').onclick=()=>speak($('iv-hy').value,'hy-AM');$('iv-pe').onclick=()=>speak($('iv-en').value,'en-US');
+  if(ro)return;
+  const up=async(inp,lang)=>{
+    const f=inp.files&&inp.files[0];if(!f)return;$('iv-m').style.color='#5f6068';$('iv-m').textContent='Վերբեռնվում է…';
+    try{const ext=(f.name.match(/\.(mp3|wav)$/i)||['','mp3'])[1].toLowerCase();const path='callcentre/ivr/'+lang+'.'+ext;const url=await upload(f,path);
+      await ivrdoc().set({[lang]:{...v[lang],url:url,path:path,mode:'file'}},{merge:true});ccIvr(h,c);}
+    catch(e){$('iv-m').style.color='#b3261e';$('iv-m').textContent=e&&e.message?e.message:'Չհաջողվեց։';}
+  };
+  $('iv-fh').onchange=function(){up(this,'hy');};$('iv-fe').onchange=function(){up(this,'en');};
+  $('iv-s').onclick=async()=>{
+    const r=Math.max(1,Math.min(5,parseInt($('iv-r').value,10)||3));
+    if(!$('iv-hy').value.trim()||!$('iv-en').value.trim()){$('iv-m').style.color='#b3261e';$('iv-m').textContent='Ողջույնի տեքստը չի կարող դատարկ լինել։';return;}
+    try{await ivrdoc().set({hy:{...v.hy,text:$('iv-hy').value.trim(),mode:$('iv-mh').checked?'file':'tts'},en:{...v.en,text:$('iv-en').value.trim(),mode:$('iv-me').checked?'file':'tts'},words:{one:$('iv-w1').value.trim(),two:$('iv-w2').value.trim()},retries:r,fallback:'operator',updated:Date.now()});
+      $('iv-m').style.color='#1b7f3b';$('iv-m').textContent='Պահպանվեց։';}
+    catch(e){$('iv-m').style.color='#b3261e';$('iv-m').textContent='Չհաջողվեց պահպանել։';}
+  };
+}
+async function ccHist(h,c){
+  const a='cl_',z=a+'\uf8ff';let l=[];
+  const q=await c.CEN().where(firebase.firestore.FieldPath.documentId(),'>=',a).where(firebase.firestore.FieldPath.documentId(),'<=',z).get();q.forEach(x=>{const v=x.data();if(v&&v.ts)l.push({...v,_id:x.id});});
+  l.sort((x,y)=>y.ts-x.ts);l=l.slice(0,100);
+  h.innerHTML=(l.length?'':'<div class="acx-s-note">Զանգերի պատմությունը լրացվում է հեռախոսային ծառայության կողմից՝ յուրաքանչյուր զանգից հետո։ Այսօր ծառայությունը միացված չէ, ուստի ցանկը դատարկ է։</div>')
+   +(l.length?'<div class="tw"><table><thead><tr><th>Ժամանակ</th><th>Ուղղություն</th><th>Համար</th><th>Օպերատոր</th><th>Տևողություն</th><th>Նշում</th></tr></thead><tbody>'+l.map(x=>'<tr><td>'+E(c.fmt(x.ts))+'</td><td>'+(x.dir==='out'?'Ելքային':'Մուտքային')+'</td><td>'+E(x.num||'—')+'</td><td>'+E(x.opName||x.op||'—')+'</td><td>'+E(x.dur!=null?x.dur+' վրկ':'—')+'</td><td><button class="btn bg2" data-n="'+E(x._id)+'">'+(x.note?E(String(x.note).slice(0,40)):'+ Նշում')+'</button></td></tr>').join('')+'</tbody></table></div>':'');
+  h.querySelectorAll('[data-n]').forEach(x=>x.onclick=async()=>{
+    const rec=l.find(y=>y._id===x.dataset.n);const n=prompt('Նշում հաճախորդի մասին',rec.note||'');if(n===null)return;
+    try{await c.CEN().doc(rec._id).update({note:n.trim().slice(0,1000),noteBy:window.__acxStaff?window.__acxStaff.login:'superadmin',noteAt:Date.now()});}catch(e){alertx('Չհաջողվեց։');}
+    ccHist(h,c);
+  });
+}
+function ccReq(h){
+  h.innerHTML='<div class="mdsc-card"><h3>Իրական զանգերի համար անհրաժեշտ է</h3><ol style="line-height:1.7;margin:0;padding-left:20px;font-size:14px">'
+   +'<li><b>Հեռախոսային ծառայություն</b>՝ Twilio / Telnyx կամ ձեր SIP/PBX (Asterisk, FreePBX) + հեռախոսահամար(ներ)։ Ստուգեք, որ ընտրածը տրամադրում է Հայաստանի համար։</li>'
+   +'<li><b>Backend</b>՝ Firebase Cloud Functions (Blaze պլան) կամ առանձին սերվեր՝ webhook-ների համար (մուտքային զանգ, IVR, հերթ, փոխանցում)։ Գաղտնի բանալիները՝ միայն այնտեղ, ոչ երբեք կայքի կոդում։</li>'
+   +'<li><b>IVR և խոսքի ճանաչում</b>՝ ծառայության speech-to-text՝ հայերենի («մեկ», «երկու») աջակցությամբ, ինչպես նաև «սեղմեք 1 / 2» պահուստային տարբերակ։</li>'
+   +'<li><b>Սպասման երաժշտություն զանգի մեջ</b>՝ ծառայության հերթ/կոնֆերանս՝ երաժշտության նվագարկմամբ (այս կայքում վերբեռնված ֆայլերի հղումները կօգտագործվեն)։</li>'
+   +'<li><b>Դիտարկիչի «սոֆթֆոն»</b>՝ ծառայության WebRTC/SIP SDK, որպեսզի օպերատորը զանգերը կառավարի այս վահանակից։ Միացնելու կետը՝ <code>window.ACX_TELEPHONY</code> (dial, answer, hangup, hold, resume, transfer)։</li>'
+   +'<li><b>Իրական հասանելիության պաշտպանություն</b>՝ Firebase Authentication (custom claims) + Security Rules։ Այսօր թույլտվությունները ստուգվում են միայն կայքում։</li></ol>'
+   +'<p class="mdsc-note" style="margin-top:10px">Մանրամասն նկարագրությունը՝ «AUREX-CallCentre-Requirements» փաստաթղթում։</p></div>';
+}
+})();
+</script>
+
 </body>
 </html>
 
- 
